@@ -1,0 +1,35 @@
+# --- Données personnelles : ne JAMAIS committer ---------------------
+# Le journal contient les titres des vidéos téléchargées, les chemins
+# complets (donc le nom d'utilisateur) et les URLs.
+media_downloader.log
+*.log
+# La config contient le dossier de destination choisi.
+config.json
+
+# --- Sorties de compilation ------------------------------------------
+dist/
+build/
+*.spec
+ytdlp/
+icon_preview.png
+
+# --- Python -----------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+venv/
+.venv/
+env/
+
+# --- Binaires tiers (à installer par l'utilisateur) -------------------
+# FFmpeg est sous GPL v3 dans les builds « full » : ne pas le redistribuer ici.
+ffmpeg.exe
+ffprobe.exe
+ffplay.exe
+yt-dlp.exe
+
+# --- Divers ------------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
