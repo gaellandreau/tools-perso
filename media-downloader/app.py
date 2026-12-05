@@ -376,6 +376,30 @@ class ArretDemande(Exception):
     """Levée depuis le hook de progression pour interrompre yt-dlp net."""
 
 
+class YoutubeDLSousTitresFacultatifs(yt_dlp.YoutubeDL):
+    """Un sous-titre refusé (HTTP 429 le plus souvent) ne doit pas faire
+    perdre la vidéo : yt-dlp les télécharge AVANT elle et traite l'échec comme
+    fatal. `ignoreerrors` n'est forcé que pendant cette étape, pour que les
+    erreurs sur la vidéo elle-même continuent de remonter."""
+
+    def __init__(self, params, sous_titres_manquants):
+        super().__init__(params)
+        self._sous_titres_manquants = sous_titres_manquants
+
+    def _write_subtitles(self, info_dict, filename):
+        ancien = self.params.get('ignoreerrors')
+        self.params['ignoreerrors'] = True
+        try:
+            resultat = super()._write_subtitles(info_dict, filename)
+        finally:
+            self.params['ignoreerrors'] = ancien
+        for langue, infos in (info_dict.get('requested_subtitles') or {}).items():
+            if not infos.get('filepath'):
+                self._sous_titres_manquants.add(
+                    f"{info_dict.get('title') or info_dict.get('id')} ({langue})")
+        return resultat
+
+
 class YtDlpApp(ctk.CTk):
     def __init__(self):
         super().__init__()
@@ -398,6 +422,7 @@ class YtDlpApp(ctk.CTk):
         self.is_downloading = False
         self.had_errors = False
         self.error_details = []
+        self.sous_titres_manquants = set()
         self.closing = False
         self.stop_requested = False
 
@@ -822,6 +847,7 @@ class YtDlpApp(ctk.CTk):
         et l'erreur est affichée au lieu de laisser les boutons grisés."""
         self.had_errors = False
         self.error_details = []
+        self.sous_titres_manquants = set()
         try:
             self._process_queue()
         except Exception as e:
@@ -898,6 +924,8 @@ class YtDlpApp(ctk.CTk):
                 opts['writesubtitles'] = True
                 opts['writeautomaticsub'] = True
                 opts['subtitleslangs'] = LANGUES_SOUS_TITRES
+                # Espace les requêtes : en rafale, YouTube répond 429.
+                opts['sleep_interval_subtitles'] = 3
                 # Intégration en mov_text : les pistes A/V restent copiées.
                 postprocesseurs.append({'key': 'FFmpegEmbedSubtitle'})
 
@@ -952,7 +980,8 @@ class YtDlpApp(ctk.CTk):
                              f"cookies {NAVIGATEUR_COOKIES}...")
 
                 try:
-                    with yt_dlp.YoutubeDL(opts) as ydl:
+                    with YoutubeDLSousTitresFacultatifs(
+                            opts, self.sous_titres_manquants) as ydl:
                         ydl.download([url])
                     erreur = None
                     break
@@ -1002,6 +1031,11 @@ class YtDlpApp(ctk.CTk):
 
         self.progress_bar.set(1.0)
 
+        note = ""
+        if self.sous_titres_manquants:
+            liste = "\n".join(sorted(self.sous_titres_manquants)[:10])
+            note = f"\n\nSous-titres non récupérés :\n{liste}"
+
         if self.had_errors:
             self.status_label.configure(text="⚠ Terminé, mais au moins un élément a échoué.")
             detail = "\n\n".join(self.error_details) or "Aucun détail disponible."
@@ -1009,11 +1043,12 @@ class YtDlpApp(ctk.CTk):
                 detail = detail[:1200] + "\n[...] (suite dans le journal)"
             messagebox.showwarning(
                 "Terminé avec erreurs",
-                f"Au moins un téléchargement a échoué.\n\n{detail}\n\n"
+                f"Au moins un téléchargement a échoué.\n\n{detail}{note}\n\n"
                 f"Journal complet :\n{LOG_FILE}")
         else:
             self.status_label.configure(text="✅ Tous les téléchargements sont terminés !")
-            messagebox.showinfo("Succès", "Toute la file d'attente a été traitée avec succès !")
+            messagebox.showinfo(
+                "Succès", f"Toute la file d'attente a été traitée avec succès !{note}")
 
 
 if __name__ == "__main__":
